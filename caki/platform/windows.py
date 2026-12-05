@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import ctypes.wintypes as wintypes
 import subprocess
 import sys
 import winreg
@@ -16,18 +17,24 @@ CONTEXT_MENU_KEY = r"Software\Classes\*\shell\CakiConvert"
 STARTUP_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 STARTUP_VALUE_NAME = "Caki"
 
+_user32 = ctypes.WinDLL("user32", use_last_error=True)
+_user32.GetForegroundWindow.argtypes = []
+_user32.GetForegroundWindow.restype = wintypes.HWND
+_user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+_user32.GetClassNameW.restype = ctypes.c_int
+
 
 def is_explorer_class_name(class_name: str) -> bool:
     return class_name in EXPLORER_CLASSES
 
 
 def get_foreground_hwnd() -> int:
-    return int(ctypes.windll.user32.GetForegroundWindow())
+    return int(_user32.GetForegroundWindow() or 0)
 
 
 def get_window_class_name(hwnd: int) -> str:
     buf = ctypes.create_unicode_buffer(256)
-    ctypes.windll.user32.GetClassNameW(hwnd, buf, 256)
+    _user32.GetClassNameW(hwnd, buf, 256)
     return buf.value
 
 
@@ -51,25 +58,33 @@ def get_selected_explorer_files() -> list[Path]:
     if not is_explorer_class_name(cls_name):
         return []
 
-    pythoncom.CoInitialize()
+    com_inited = False
     try:
+        try:
+            pythoncom.CoInitialize()
+            com_inited = True
+        except Exception:
+            # Already initialized on this thread with a different apartment model
+            pass
+
         shell = win32com.client.Dispatch("Shell.Application")
         windows = shell.Windows()
         selected: list[Path] = []
 
-        # 1. Match active Explorer window by HWND
+        # 1. Match active Explorer window by HWND (Windows 11 tabs share HWND; scan all matching tabs)
         for i in range(windows.Count):
             try:
                 win = windows.Item(i)
-                if win is None:
+                if win is None or int(win.HWND) != hwnd:
                     continue
-                if int(win.HWND) == hwnd:
-                    items = win.Document.SelectedItems()
-                    for j in range(items.Count):
-                        p = Path(items.Item(j).Path)
-                        if p.is_file():
-                            selected.append(p)
-                    return selected
+                items = win.Document.SelectedItems()
+                tab_files = [
+                    Path(items.Item(j).Path)
+                    for j in range(items.Count)
+                    if Path(items.Item(j).Path).is_file()
+                ]
+                if tab_files:
+                    return tab_files
             except Exception:
                 continue
 
@@ -88,7 +103,8 @@ def get_selected_explorer_files() -> list[Path]:
                 pass
         return selected
     finally:
-        pythoncom.CoUninitialize()
+        if com_inited:
+            pythoncom.CoUninitialize()
 
 
 def copy_files_to_clipboard(paths: list[Path]) -> bool:

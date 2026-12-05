@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import html
 import io
+import shutil
 import subprocess
+import tempfile
+import threading
 from pathlib import Path
 
 import markdown as md_lib
 import pymupdf
-from PIL import Image
+from PIL import Image, ImageOps
 
 from caki.converters.base import (
     ConversionAction,
@@ -23,6 +26,7 @@ PDF_EXTS = {".pdf"}
 OFFICE_EXTS = {".docx", ".xlsx", ".pptx", ".doc", ".xls", ".ppt"}
 TEXT_EXTS = {".txt", ".md", ".html", ".htm"}
 MERGEABLE_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".tiff", ".tif", ".bmp"}
+_OFFICE_LOCK = threading.Lock()
 
 
 def _creation_flags() -> int:
@@ -115,7 +119,7 @@ class PdfDocConverter(Converter):
                         merged.insert_pdf(part)
                 else:
                     with Image.open(src) as im:
-                        rgb = im.convert("RGB")
+                        rgb = ImageOps.exif_transpose(im).convert("RGB")
                         buf = io.BytesIO()
                         rgb.save(buf, format="JPEG", quality=92)
                         page = merged.new_page(width=rgb.width, height=rgb.height)
@@ -270,43 +274,73 @@ class PdfDocConverter(Converter):
         return ConversionResult(True, outputs, f"{len(outputs)} PDF oluşturuldu.")
 
     def _office_to_pdf(self, src: Path, dest: Path, req: ConversionRequest) -> tuple[bool, str]:
-        lo = req.tools.get("libreoffice")
-        if lo and lo.available and lo.path:
-            proc = subprocess.run(
-                [lo.path, "--headless", "--convert-to", "pdf", "--outdir", str(dest.parent), str(src)],
-                capture_output=True,
-                text=True,
-                creationflags=_creation_flags(),
-            )
-            generated = dest.parent / f"{src.stem}.pdf"
-            if proc.returncode == 0 and generated.exists():
-                if generated != dest:
-                    generated.replace(dest)
-                return True, ""
-            return False, f"LibreOffice hatası: {proc.stderr.strip()}"
+        with _OFFICE_LOCK:
+            lo = req.tools.get("libreoffice")
+            if lo and lo.available and lo.path:
+                with tempfile.TemporaryDirectory(prefix="caki_lo_") as tmp:
+                    tmp_out = Path(tmp) / "out"
+                    tmp_prof = Path(tmp) / "profile"
+                    tmp_out.mkdir()
+                    tmp_prof.mkdir()
+                    proc = subprocess.run(
+                        [
+                            lo.path,
+                            "--headless",
+                            f"-env:UserInstallation={tmp_prof.as_uri()}",
+                            "--convert-to",
+                            "pdf",
+                            "--outdir",
+                            str(tmp_out),
+                            str(src),
+                        ],
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        creationflags=_creation_flags(),
+                        timeout=120,
+                    )
+                    generated = tmp_out / f"{src.stem}.pdf"
+                    if proc.returncode == 0 and generated.exists():
+                        shutil.move(str(generated), str(dest))
+                        return True, ""
+                    return False, f"LibreOffice hatası: {proc.stderr.strip()}"
 
-        word = req.tools.get("word")
-        if src.suffix.lower() in (".docx", ".doc") and word and word.available:
-            import pythoncom
-            import win32com.client
+            word = req.tools.get("word")
+            if src.suffix.lower() in (".docx", ".doc") and word and word.available:
+                import pythoncom
+                import win32com.client
 
-            pythoncom.CoInitialize()
-            app = None
-            doc = None
-            try:
-                app = win32com.client.Dispatch("Word.Application")
-                app.Visible = False
-                doc = app.Documents.Open(str(src.resolve()))
-                doc.SaveAs(str(dest.resolve()), FileFormat=17)  # wdFormatPDF
-                return True, ""
-            except Exception as exc:
-                return False, f"Word PDF dönüşüm hatası: {exc}"
-            finally:
-                if doc is not None:
-                    doc.Close(False)
-                if app is not None:
-                    app.Quit()
-                pythoncom.CoUninitialize()
+                com_inited = False
+                app = None
+                doc = None
+                try:
+                    try:
+                        pythoncom.CoInitialize()
+                        com_inited = True
+                    except Exception:
+                        pass
+                    app = win32com.client.Dispatch("Word.Application")
+                    app.Visible = False
+                    app.DisplayAlerts = 0
+                    doc = app.Documents.Open(str(src.resolve()), ReadOnly=True)
+                    doc.SaveAs(str(dest.resolve()), FileFormat=17)  # wdFormatPDF
+                    return True, ""
+                except Exception as exc:
+                    return False, f"Word PDF dönüşüm hatası: {exc}"
+                finally:
+                    if doc is not None:
+                        try:
+                            doc.Close(False)
+                        except Exception:
+                            pass
+                    if app is not None:
+                        try:
+                            app.Quit()
+                        except Exception:
+                            pass
+                    if com_inited:
+                        pythoncom.CoUninitialize()
 
         return (
             False,

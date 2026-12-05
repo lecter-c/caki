@@ -93,6 +93,7 @@ class QuickPicker(QWidget):
         self.move(x, y)
         self.show()
         self.raise_()
+        self.activateWindow()
         self.search_input.setFocus()
 
     def _populate(self, items: list[ConversionAction]) -> None:

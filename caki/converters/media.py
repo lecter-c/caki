@@ -98,6 +98,7 @@ class MediaConverter(Converter):
                 creationflags=_creation_flags(),
             )
             if proc.returncode != 0 or not dest.exists():
+                dest.unlink(missing_ok=True)
                 err_tail = (proc.stderr or "").strip().splitlines()[-3:]
                 return ConversionResult(
                     False,
@@ -111,13 +112,14 @@ class MediaConverter(Converter):
     def _build_command(
         self, ffmpeg: str, src: Path, action_id: str, quality: str
     ) -> tuple[list[str] | None, Path | None]:
-        base = [ffmpeg, "-y", "-i", str(src)]
+        base = [ffmpeg, "-nostdin", "-y", "-i", str(src)]
+        even_vf = "scale=trunc(iw/2)*2:trunc(ih/2)*2"
         if action_id == "whatsapp_mp4":
             crf = {"high": "24", "balanced": "28", "small": "32"}.get(quality, "28")
             dest = unique_output_path(src, ".mp4", suffix="_whatsapp")
             cmd = base + [
                 "-vf",
-                "scale='min(1280,iw)':-2",
+                "scale='min(1280,trunc(iw/2)*2)':-2",
                 "-c:v",
                 "libx264",
                 "-pix_fmt",
@@ -138,13 +140,13 @@ class MediaConverter(Converter):
 
         if action_id == "to_mp4":
             dest = unique_output_path(src, ".mp4")
-            return base + ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "22", "-c:a", "aac", str(dest)], dest
+            return base + ["-vf", even_vf, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "22", "-c:a", "aac", str(dest)], dest
         if action_id == "to_mov":
             dest = unique_output_path(src, ".mov")
-            return base + ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(dest)], dest
+            return base + ["-vf", even_vf, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(dest)], dest
         if action_id == "to_mkv":
             dest = unique_output_path(src, ".mkv")
-            return base + ["-c:v", "libx264", "-c:a", "aac", str(dest)], dest
+            return base + ["-vf", even_vf, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(dest)], dest
         if action_id == "to_webm":
             dest = unique_output_path(src, ".webm")
             return base + ["-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0", "-c:a", "libopus", str(dest)], dest

@@ -56,7 +56,7 @@ def test_oda_command_invocation_mocked(tmp_path: Path):
 
     def fake_run(cmd, **kwargs):
         out_dir = Path(cmd[2])
-        (out_dir / "Kat Planı.dwg").write_bytes(b"AC1032FAKE")
+        (out_dir / "input.dwg").write_bytes(b"AC1032FAKE")
         m = MagicMock()
         m.returncode = 0
         m.stderr = ""

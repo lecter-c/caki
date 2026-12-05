@@ -77,10 +77,12 @@ class RadialWheel(QWidget):
             x = max(geo.left() + 8, min(x, geo.right() - self.width() - 8))
             y = max(geo.top() + 8, min(y, geo.bottom() - self.height() - 8))
 
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, mode == "hold")
         self.move(x, y)
         self.show()
         self.raise_()
-        self.activateWindow()
+        if mode != "hold":
+            self.activateWindow()
         self.update()
 
     def set_mode(self, mode: str) -> None:

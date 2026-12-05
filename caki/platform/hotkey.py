@@ -22,8 +22,14 @@ WM_SYSKEYUP = 0x0105
 WM_QUIT = 0x0012
 
 VK_CONTROL = 0x11
+VK_LCONTROL = 0xA2
+VK_RCONTROL = 0xA3
 VK_MENU = 0x12
+VK_LMENU = 0xA4
+VK_RMENU = 0xA5
 VK_SHIFT = 0x10
+VK_LSHIFT = 0xA0
+VK_RSHIFT = 0xA1
 
 SPECIAL_VK: dict[str, int] = {
     "SPACE": 0x20,
@@ -46,6 +52,31 @@ SPECIAL_VK: dict[str, int] = {
     "F12": 0x7B,
 }
 
+LRESULT = ctypes.c_ssize_t
+HOOKPROC = ctypes.WINFUNCTYPE(LRESULT, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+
+_user32 = ctypes.WinDLL("user32", use_last_error=True)
+_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+_user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+_user32.GetAsyncKeyState.restype = ctypes.c_short
+_user32.SetWindowsHookExW.argtypes = [ctypes.c_int, HOOKPROC, wintypes.HINSTANCE, wintypes.DWORD]
+_user32.SetWindowsHookExW.restype = wintypes.HHOOK
+_user32.UnhookWindowsHookEx.argtypes = [wintypes.HHOOK]
+_user32.UnhookWindowsHookEx.restype = wintypes.BOOL
+_user32.CallNextHookEx.argtypes = [wintypes.HHOOK, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM]
+_user32.CallNextHookEx.restype = LRESULT
+_user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
+_user32.GetMessageW.restype = wintypes.BOOL
+_user32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
+_user32.TranslateMessage.restype = wintypes.BOOL
+_user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
+_user32.DispatchMessageW.restype = LRESULT
+_user32.PostThreadMessageW.argtypes = [wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+_user32.PostThreadMessageW.restype = wintypes.BOOL
+_kernel32.GetCurrentThreadId.argtypes = []
+_kernel32.GetCurrentThreadId.restype = wintypes.DWORD
+
 
 @dataclass(frozen=True)
 class ParsedHotkey:
@@ -66,7 +97,7 @@ def parse_hotkey(shortcut: str) -> ParsedHotkey:
     token = key_tokens[-1]
     if token in SPECIAL_VK:
         vk = SPECIAL_VK[token]
-    elif len(token) == 1:
+    elif len(token) == 1 and token.isascii() and token.isalnum():
         vk = ord(token)
     else:
         vk = ord("Q")
@@ -87,11 +118,8 @@ class KBDLLHOOKSTRUCT(ctypes.Structure):
     ]
 
 
-HOOKPROC = ctypes.WINFUNCTYPE(ctypes.c_longlong, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
-
-
 def _is_key_down(vk: int) -> bool:
-    return bool(ctypes.windll.user32.GetAsyncKeyState(vk) & 0x8000)
+    return bool(_user32.GetAsyncKeyState(vk) & 0x8000)
 
 
 class HybridHotkeyListener(QObject):
@@ -102,6 +130,7 @@ class HybridHotkeyListener(QObject):
 
     def __init__(self, shortcut: str = "Alt+Q", parent: QObject | None = None) -> None:
         super().__init__(parent)
+        self._lock = threading.Lock()
         self._hotkey = parse_hotkey(shortcut)
         self._thread: threading.Thread | None = None
         self._thread_id: int | None = None
@@ -110,7 +139,9 @@ class HybridHotkeyListener(QObject):
         self._hook_proc_ref = None
 
     def set_shortcut(self, shortcut: str) -> None:
-        self._hotkey = parse_hotkey(shortcut)
+        with self._lock:
+            self._hotkey = parse_hotkey(shortcut)
+            self._active_down = False
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -120,54 +151,68 @@ class HybridHotkeyListener(QObject):
 
     def stop(self) -> None:
         if self._thread_id:
-            ctypes.windll.user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0)
+            _user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0)
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=1.0)
         self._thread = None
         self._thread_id = None
 
-    def _modifiers_match(self) -> bool:
-        hk = self._hotkey
+    def _modifiers_match(self, hk: ParsedHotkey) -> bool:
         return (
             _is_key_down(VK_CONTROL) == hk.ctrl
             and _is_key_down(VK_MENU) == hk.alt
             and _is_key_down(VK_SHIFT) == hk.shift
         )
 
+    def _is_release_vk(self, hk: ParsedHotkey, vk: int) -> bool:
+        if vk == hk.vk:
+            return True
+        if hk.alt and vk in (VK_MENU, VK_LMENU, VK_RMENU):
+            return True
+        if hk.ctrl and vk in (VK_CONTROL, VK_LCONTROL, VK_RCONTROL):
+            return True
+        if hk.shift and vk in (VK_SHIFT, VK_LSHIFT, VK_RSHIFT):
+            return True
+        return False
+
     def _run_loop(self) -> None:
-        user32 = ctypes.windll.user32
-        kernel32 = ctypes.windll.kernel32
-        self._thread_id = int(kernel32.GetCurrentThreadId())
+        self._thread_id = int(_kernel32.GetCurrentThreadId())
 
         def _callback(nCode: int, wParam: int, lParam: int) -> int:
             if nCode >= 0:
                 kb = ctypes.cast(lParam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
                 vk = int(kb.vkCode)
+                with self._lock:
+                    hk = self._hotkey
+                    active = self._active_down
                 if wParam in (WM_KEYDOWN, WM_SYSKEYDOWN):
-                    if vk == self._hotkey.vk and self._modifiers_match():
-                        if not self._active_down and is_explorer_or_desktop_foreground():
-                            self._active_down = True
-                            self._down_ts = time.perf_counter()
+                    if vk == hk.vk and self._modifiers_match(hk):
+                        if not active and is_explorer_or_desktop_foreground():
+                            with self._lock:
+                                self._active_down = True
+                                self._down_ts = time.perf_counter()
                             self.pressed_in_explorer.emit()
                             return 1  # consume only when Explorer/Desktop is active
-                        elif self._active_down:
+                        elif active:
                             return 1  # suppress auto-repeat while held
                 elif wParam in (WM_KEYUP, WM_SYSKEYUP):
-                    if self._active_down and vk == self._hotkey.vk:
-                        hold_ms = int((time.perf_counter() - self._down_ts) * 1000)
-                        self._active_down = False
+                    if active and self._is_release_vk(hk, vk):
+                        with self._lock:
+                            hold_ms = int((time.perf_counter() - self._down_ts) * 1000)
+                            self._active_down = False
                         self.released.emit(hold_ms)
-                        return 1
-            return int(user32.CallNextHookEx(None, nCode, wParam, lParam))
+                        if vk == hk.vk:
+                            return 1
+            return int(_user32.CallNextHookEx(None, nCode, wParam, lParam))
 
         self._hook_proc_ref = HOOKPROC(_callback)
-        hook = user32.SetWindowsHookExW(WH_KEYBOARD_LL, self._hook_proc_ref, None, 0)
+        hook = _user32.SetWindowsHookExW(WH_KEYBOARD_LL, self._hook_proc_ref, None, 0)
         if not hook:
             return
         try:
             msg = wintypes.MSG()
-            while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-                user32.TranslateMessage(ctypes.byref(msg))
-                user32.DispatchMessageW(ctypes.byref(msg))
+            while _user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+                _user32.TranslateMessage(ctypes.byref(msg))
+                _user32.DispatchMessageW(ctypes.byref(msg))
         finally:
-            user32.UnhookWindowsHookEx(hook)
+            _user32.UnhookWindowsHookEx(hook)

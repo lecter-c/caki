@@ -84,8 +84,9 @@ class CakiApp(QObject):
         self._active_sources: list[Path] = []
         self._initial_files = initial_files or []
 
-    def start(self) -> None:
-        self.ipc.start_server()
+    def start(self) -> bool:
+        if not self.ipc.start_server():
+            return False
         self.tray.show()
         self.hotkey.start()
         if self._initial_files:
@@ -95,6 +96,7 @@ class CakiApp(QObject):
                 "Çakı Hazır",
                 f"Explorer'da dosya seçip {self.config.hotkey} tuşuna basın veya sağ tıklayın.",
             )
+        return True
 
     def quit(self) -> None:
         self.hotkey.stop()
@@ -220,5 +222,8 @@ def run_app(argv: list[str] | None = None) -> int:
     qt_app.setApplicationName("Çakı")
 
     controller = CakiApp(qt_app, initial_files=[Path(p) for p in cli_files])
-    controller.start()
+    if not controller.start():
+        # Lost cold-start mutex race to another instance: forward files and exit
+        SingleInstanceIPC.try_send_to_running(cli_files)
+        return 0
     return qt_app.exec()

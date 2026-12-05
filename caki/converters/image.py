@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pymupdf
-from PIL import Image
+from PIL import Image, ImageOps
 
 from caki.converters.base import (
     ConversionAction,
@@ -49,7 +49,7 @@ def _open_image(path: Path) -> Image.Image:
             raise ValueError("PSD dosyası okunamadı.")
         return comp.copy()
     with Image.open(path) as img:
-        return img.copy()
+        return ImageOps.exif_transpose(img).copy()
 
 
 def _save_as_psd(img: Image.Image, dest: Path) -> None:
@@ -85,19 +85,25 @@ def _save_as_psd(img: Image.Image, dest: Path) -> None:
         psd.write(fh)
 
 
+def _normalize_for_raster(img: Image.Image) -> Image.Image:
+    if img.mode in ("RGB", "RGBA", "L", "LA", "P"):
+        return img
+    return img.convert("RGBA" if "A" in img.getbands() else "RGB")
+
+
 def _save_raster(img: Image.Image, dest: Path, fmt: str, quality: int = 92) -> None:
     if fmt == "JPEG":
         rgb = img.convert("RGB")
         rgb.save(dest, format="JPEG", quality=quality, optimize=True)
     elif fmt == "WEBP":
-        img.save(dest, format="WEBP", quality=quality, method=4)
+        _normalize_for_raster(img).save(dest, format="WEBP", quality=quality, method=4)
     elif fmt == "ICO":
         icon_img = img.convert("RGBA")
         icon_img.save(dest, format="ICO", sizes=[(256, 256), (128, 128), (64, 64), (32, 32), (16, 16)])
     elif fmt == "BMP":
         img.convert("RGB").save(dest, format="BMP")
     else:
-        img.save(dest, format=fmt)
+        _normalize_for_raster(img).save(dest, format=fmt)
 
 
 class ImageConverter(Converter):

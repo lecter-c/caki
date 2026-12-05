@@ -46,7 +46,7 @@ def build_autocad_plot_script(dest: Path, fmt: str = "pdf") -> str:
         ".",              # Keep assigned CTB plot style table
         "Y",              # Plot with lineweights? Yes
         "N",              # Shade plot / scale lineweights default
-        str(dest),        # Output file path
+        f'"{dest}"',      # Output file path (quoted for spaces)
         "N",              # Save changes to page setup? No
         "Y",              # Proceed with plot? Yes
         "QUIT",
@@ -106,7 +106,7 @@ class CadConverter(Converter):
             out_dir = Path(tmp) / "out"
             in_dir.mkdir()
             out_dir.mkdir()
-            staged = in_dir / src.name
+            staged = in_dir / f"input{src.suffix.lower()}"
             shutil.copy2(src, staged)
 
             cmd = [
@@ -117,7 +117,7 @@ class CadConverter(Converter):
                 target_fmt,
                 "0",  # Recurse: No
                 "1",  # Audit: Yes
-                src.name,
+                f"*{src.suffix.lower()}",
             ]
             proc = subprocess.run(
                 cmd,
@@ -126,9 +126,10 @@ class CadConverter(Converter):
                 encoding="utf-8",
                 errors="replace",
                 creationflags=_creation_flags(),
+                timeout=120,
             )
             expected_ext = ".dwg" if target_fmt == "DWG" else ".dxf"
-            produced = out_dir / f"{src.stem}{expected_ext}"
+            produced = out_dir / f"input{expected_ext}"
             if proc.returncode != 0 or not produced.exists():
                 return False, f"ODA File Converter hatası ({src.name}): {proc.stderr.strip() or 'Çıktı üretilemedi'}"
             shutil.move(str(produced), str(dest))
@@ -166,8 +167,9 @@ class CadConverter(Converter):
 
     def _plot_via_autocad(self, accore: str, src: Path, dest: Path, fmt: str) -> bool:
         with tempfile.TemporaryDirectory(prefix="caki_acad_") as tmp:
+            tmp_out = Path(tmp) / f"plot_out.{fmt}"
             scr = Path(tmp) / "plot.scr"
-            scr.write_text(build_autocad_plot_script(dest, fmt=fmt), encoding="utf-8")
+            scr.write_text(build_autocad_plot_script(tmp_out, fmt=fmt), encoding="utf-8-sig")
             proc = subprocess.run(
                 [accore, "/i", str(src), "/s", str(scr)],
                 capture_output=True,
@@ -177,26 +179,25 @@ class CadConverter(Converter):
                 creationflags=_creation_flags(),
                 timeout=120,
             )
-            return proc.returncode == 0 and dest.exists() and dest.stat().st_size > 0
+            if proc.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 0:
+                shutil.move(str(tmp_out), str(dest))
+                return True
+            return False
 
     def _render_dxf_with_ezdxf(self, dxf_path: Path, dest: Path, fmt: str) -> None:
-        import matplotlib
-
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        from matplotlib.figure import Figure
 
         doc = ezdxf.readfile(str(dxf_path))
         msp = doc.modelspace()
-        fig = plt.figure(figsize=(11.69, 8.27), dpi=200)
+        fig = Figure(figsize=(11.69, 8.27), dpi=200)
+        FigureCanvasAgg(fig)
         ax = fig.add_axes([0, 0, 1, 1])
         ax.set_axis_off()
         ctx = RenderContext(doc)
         backend = MatplotlibBackend(ax)
         Frontend(ctx, backend).draw_layout(msp, finalize=True)
-        try:
-            fig.savefig(str(dest), format=fmt, dpi=200, bbox_inches="tight", pad_inches=0.1)
-        finally:
-            plt.close(fig)
+        fig.savefig(str(dest), format=fmt, dpi=200, bbox_inches="tight", pad_inches=0.1)
 
     def _render_cad(self, req: ConversionRequest, fmt: str) -> ConversionResult:
         accore = req.tools.get("autocad")
