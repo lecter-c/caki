@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import sys
+import threading
+import webbrowser
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QPointF
+from PySide6.QtCore import QObject, QPointF, QTimer, Signal
 from PySide6.QtGui import QCursor
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
+from caki import __version__
 from caki.config import AppConfig, HistoryEntry, load_config, save_config
 from caki.converters.base import ConversionRequest, ConversionResult
 from caki.converters.cad import CadConverter
@@ -31,6 +34,12 @@ from caki.ui.quick_picker import QuickPicker
 from caki.ui.settings import SettingsDialog
 from caki.ui.tray import CakiTray
 from caki.ui.wheel import RadialWheel
+from caki.updater import (
+    UpdateInfo,
+    check_for_update,
+    download_and_launch_updater,
+    get_install_dir,
+)
 from caki.worker import ConversionWorkerManager
 
 
@@ -45,6 +54,9 @@ def build_default_registry() -> ConversionRegistry:
 
 
 class CakiApp(QObject):
+    _update_checked = Signal(object, bool)  # UpdateInfo | None, manual
+    _update_applied = Signal(bool, str)
+
     def __init__(self, qt_app: QApplication, initial_files: list[Path] | None = None) -> None:
         super().__init__(qt_app)
         self.qt_app = qt_app
@@ -70,7 +82,11 @@ class CakiApp(QObject):
         self.tray.refresh_history(self.config.recent_history)
         self.tray.open_settings_requested.connect(self._open_settings)
         self.tray.toggle_dropzone_requested.connect(self._toggle_dropzone)
+        self.tray.check_updates_requested.connect(lambda: self._start_update_check(manual=True))
         self.tray.quit_requested.connect(self.quit)
+
+        self._update_checked.connect(self._on_update_checked)
+        self._update_applied.connect(self._on_update_applied)
 
         self.hotkey = HybridHotkeyListener(self.config.hotkey, self)
         self.hotkey.pressed_in_explorer.connect(self._on_hotkey_pressed)
@@ -96,6 +112,8 @@ class CakiApp(QObject):
                 "Çakı Hazır",
                 f"Explorer'da dosya seçip {self.config.hotkey} tuşuna basın veya sağ tıklayın.",
             )
+        if self.config.auto_check_updates:
+            QTimer.singleShot(5000, lambda: self._start_update_check(manual=False))
         return True
 
     def quit(self) -> None:
@@ -207,6 +225,50 @@ class CakiApp(QObject):
         self.tools = detect_external_tools(self.config.tool_paths)
         self.hotkey.set_shortcut(self.config.hotkey)
         self.tray.notify("Çakı", "Ayarlar kaydedildi.")
+
+    def _start_update_check(self, manual: bool = False) -> None:
+        def _worker() -> None:
+            info = check_for_update(__version__)
+            self._update_checked.emit(info, manual)
+
+        threading.Thread(target=_worker, name="CakiUpdateCheck", daemon=True).start()
+
+    def _on_update_checked(self, info: UpdateInfo | None, manual: bool) -> None:
+        if info is None:
+            if manual:
+                self.tray.notify("Çakı", f"Çakı güncel (v{__version__}).")
+            return
+
+        reply = QMessageBox.question(
+            None,
+            "Çakı — Yeni Sürüm Mevcut",
+            f"Yeni sürüm bulundu: v{info.version} (mevcut: v{__version__})\n\n"
+            "Şimdi otomatik olarak indirip güncellemek ister misiniz?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        install_dir = get_install_dir()
+        if install_dir is None or not info.download_url:
+            webbrowser.open(info.html_url)
+            return
+
+        self.tray.notify("Çakı", f"v{info.version} indiriliyor, lütfen bekleyin...")
+
+        def _dl() -> None:
+            ok, msg = download_and_launch_updater(info, install_dir)
+            self._update_applied.emit(ok, msg)
+
+        threading.Thread(target=_dl, name="CakiUpdateDownload", daemon=True).start()
+
+    def _on_update_applied(self, ok: bool, message: str) -> None:
+        if ok:
+            self.tray.notify("Çakı Güncelleniyor", message)
+            QTimer.singleShot(400, self.quit)
+        else:
+            self.tray.notify("Çakı — Güncelleme Hatası", message, error=True)
 
 
 def run_app(argv: list[str] | None = None) -> int:

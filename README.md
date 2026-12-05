@@ -4,7 +4,7 @@
 
 ## İndir ve Kur (Windows — Python Gerekmez)
 
-1. **[Son Sürümü İndir (Caki-v0.1.0-Windows.zip)](https://github.com/lecter-c/caki/releases/latest)**
+1. **[Son Sürümü İndir (Caki-v0.2.0-Windows.zip)](https://github.com/lecter-c/caki/releases/latest)**
 2. İndirdiğin `.zip` dosyasını bir klasöre çıkar.
 3. **`Caki-Kur.bat`** dosyasına çift tıkla *(uygulamayı kurar, Başlat Menüsü ve sağ tık menüsünü ekler ve Çakı'yı başlatır)*.
    - İstersen kurulum yapmadan doğrudan **`Caki\Caki.exe`** dosyasına çift tıklayarak taşınabilir (portable) olarak da kullanabilirsin.

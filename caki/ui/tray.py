@@ -37,6 +37,7 @@ def create_caki_icon() -> QIcon:
 class CakiTray(QSystemTrayIcon):
     open_settings_requested = Signal()
     toggle_dropzone_requested = Signal()
+    check_updates_requested = Signal()
     quit_requested = Signal()
 
     def __init__(self, parent=None) -> None:
@@ -89,6 +90,10 @@ class CakiTray(QSystemTrayIcon):
         act_settings = QAction("Ayarlar...", self._menu)
         act_settings.triggered.connect(self.open_settings_requested.emit)
         self._menu.addAction(act_settings)
+
+        act_update = QAction("Güncellemeleri Kontrol Et", self._menu)
+        act_update.triggered.connect(self.check_updates_requested.emit)
+        self._menu.addAction(act_update)
 
         self._menu.addSeparator()
 

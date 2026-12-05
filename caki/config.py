@@ -25,6 +25,7 @@ class AppConfig:
     dwg_version: str = "ACAD2018"
     compression_quality: str = "balanced"
     auto_copy_clipboard: bool = False
+    auto_check_updates: bool = True
     tool_paths: dict[str, str] = field(default_factory=dict)
     favorite_slices: dict[str, list[str]] = field(default_factory=dict)
     recent_history: list[HistoryEntry] = field(default_factory=list)
@@ -68,6 +69,7 @@ def load_config(path: Path | None = None) -> AppConfig:
         dwg_version=str(raw.get("dwg_version", "ACAD2018")),
         compression_quality=str(raw.get("compression_quality", "balanced")),
         auto_copy_clipboard=bool(raw.get("auto_copy_clipboard", False)),
+        auto_check_updates=bool(raw.get("auto_check_updates", True)),
         tool_paths={str(k): str(v) for k, v in raw.get("tool_paths", {}).items()},
         favorite_slices={
             str(k): [str(x) for x in v]

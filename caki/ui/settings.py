@@ -109,6 +109,10 @@ class SettingsDialog(QDialog):
         self.startup_chk.setChecked(is_startup_enabled())
         form.addRow(self.startup_chk)
 
+        self.updates_chk = Switch("Açılışta yeni sürüm kontrol et (GitHub)")
+        self.updates_chk.setChecked(self._config.auto_check_updates)
+        form.addRow(self.updates_chk)
+
         return w
 
     def _build_tools_tab(self) -> QWidget:
@@ -185,6 +189,7 @@ class SettingsDialog(QDialog):
         self._config.dwg_version = self.dwg_combo.currentText()
         self._config.compression_quality = str(self.quality_combo.currentData())
         self._config.auto_copy_clipboard = self.clipboard_chk.isChecked()
+        self._config.auto_check_updates = self.updates_chk.isChecked()
         self._config.tool_paths = {
             k: e.text().strip() for k, e in self._tool_edits.items() if e.text().strip()
         }
