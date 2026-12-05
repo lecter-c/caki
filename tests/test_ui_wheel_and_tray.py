@@ -59,6 +59,44 @@ def test_quick_picker_filters_turkish_and_format_names(qtbot):
     assert picked == ["to_wav"]
 
 
+def test_clicking_more_slice_opens_visible_quick_picker_and_selects_action(qtbot):
+    actions = [
+        ConversionAction(f"act_{i}", f"FMT{i}", "image", f".f{i}")
+        for i in range(7)
+    ]
+    overflow = [
+        ConversionAction("to_tiff", "TIFF", "image", ".tiff"),
+        ConversionAction("to_ico", "ICO", "image", ".ico"),
+    ]
+    plan = WheelMenuPlan(primary=actions, overflow=overflow, summary="render.png")
+
+    wheel = RadialWheel()
+    picker = QuickPicker()
+    qtbot.addWidget(wheel)
+    qtbot.addWidget(picker)
+    wheel.more_requested.connect(lambda ov, pos: picker.open_for_actions(ov, pos))
+
+    wheel.open_for_plan(plan, center_global=QPointF(500, 500), mode="click")
+    more_slice = wheel.slices[-1]
+    assert more_slice.id == MORE_ACTION_ID
+
+    # Commit the "Diğer..." slice and verify QuickPicker stays open & receives keyboard input
+    wheel._commit_hit(more_slice)
+    qtbot.waitUntil(lambda: picker.isVisible(), timeout=1500)
+    qtbot.wait(80)
+    assert picker.isVisible() is True
+
+    # Down arrow from search box should move list selection from row 0 (TIFF) to row 1 (ICO)
+    assert picker.list_widget.currentRow() == 0
+    qtbot.keyPress(picker.search_input, Qt.Key.Key_Down)
+    assert picker.list_widget.currentRow() == 1
+
+    picked: list[str] = []
+    picker.action_selected.connect(lambda aid: picked.append(aid))
+    qtbot.keyPress(picker.search_input, Qt.Key.Key_Return)
+    assert picked == ["to_ico"]
+
+
 def test_app_registry_registers_all_5_converter_categories():
     reg = build_default_registry()
     assert len(reg.converters) == 5

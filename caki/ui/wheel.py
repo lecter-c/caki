@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, QTimer, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QCursor,
@@ -110,6 +110,9 @@ class RadialWheel(QWidget):
 
     def set_mode(self, mode: str) -> None:
         self._mode = mode
+        if mode == "click" and self.isVisible():
+            self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, False)
+            self.activateWindow()
 
     def slice_at_local_pos(self, pos: QPointF) -> ConversionAction | None:
         if not self.slices:
@@ -144,7 +147,9 @@ class RadialWheel(QWidget):
             self.cancelled.emit()
             return
         if hit.id == MORE_ACTION_ID:
-            self.more_requested.emit(list(self._overflow), QPointF(QCursor.pos()))
+            overflow = list(self._overflow)
+            pos = QPointF(QCursor.pos())
+            QTimer.singleShot(30, lambda ov=overflow, p=pos: self.more_requested.emit(ov, p))
             return
         self.action_selected.emit(hit.id)
 

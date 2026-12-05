@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, Qt, Signal
+import time
+
+from PySide6.QtCore import QEvent, QPointF, Qt, Signal
 from PySide6.QtWidgets import (
-    QApplication, QLabel,
+    QApplication,
+    QLabel,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
@@ -12,8 +15,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from caki.ui.theme import STYLE
 from caki.converters.base import ConversionAction
+from caki.ui.theme import STYLE
 
 
 class QuickPicker(QWidget):
@@ -25,7 +28,7 @@ class QuickPicker(QWidget):
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.Popup
+            | Qt.WindowType.Tool
         )
         self.setFixedSize(326, 344)
         self.setObjectName("panel")
@@ -40,6 +43,7 @@ class QuickPicker(QWidget):
         self.search_input.setClearButtonEnabled(True)
         self.search_input.textChanged.connect(self._apply_filter)
         self.search_input.returnPressed.connect(self._select_current)
+        self.search_input.installEventFilter(self)
         layout.addWidget(self.search_input)
 
         self.list_widget = QListWidget(self)
@@ -52,6 +56,7 @@ class QuickPicker(QWidget):
         layout.addWidget(QLabel("Enter   Dönüştür          Esc   Kapat", objectName="hint"))
 
         self._all_actions: list[ConversionAction] = []
+        self._opened_at: float = 0.0
 
     def open_for_actions(self, actions: list[ConversionAction], pos_global: QPointF) -> None:
         self._all_actions = list(actions)
@@ -66,6 +71,7 @@ class QuickPicker(QWidget):
             x = max(geo.left() + 8, min(x, geo.right() - self.width() - 8))
             y = max(geo.top() + 8, min(y, geo.bottom() - self.height() - 8))
 
+        self._opened_at = time.monotonic()
         self.move(x, y)
         self.show()
         self.raise_()
@@ -105,6 +111,35 @@ class QuickPicker(QWidget):
         self.hide()
         if aid:
             self.action_selected.emit(str(aid))
+
+    def eventFilter(self, watched, event) -> bool:
+        if watched is self.search_input and event.type() == QEvent.Type.KeyPress:
+            key = event.key()
+            count = self.list_widget.count()
+            if key == Qt.Key.Key_Down and count > 0:
+                nxt = min(self.list_widget.currentRow() + 1, count - 1)
+                self.list_widget.setCurrentRow(nxt)
+                return True
+            if key == Qt.Key.Key_Up and count > 0:
+                prev = max(self.list_widget.currentRow() - 1, 0)
+                self.list_widget.setCurrentRow(prev)
+                return True
+            if key == Qt.Key.Key_Escape:
+                self.hide()
+                self.cancelled.emit()
+                return True
+        return super().eventFilter(watched, event)
+
+    def changeEvent(self, event) -> None:
+        if (
+            event.type() == QEvent.Type.ActivationChange
+            and self.isVisible()
+            and not self.isActiveWindow()
+            and (time.monotonic() - self._opened_at) > 0.15
+        ):
+            self.hide()
+            self.cancelled.emit()
+        super().changeEvent(event)
 
     def keyPressEvent(self, event) -> None:
         if event.key() == Qt.Key.Key_Escape:
