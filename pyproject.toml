@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "caki"
+version = "0.1.0"
+description = "Çakı — Windows için CopyQ mantığında çark menülü çevrimdışı dosya dönüştürücü"
+requires-python = ">=3.11"
+dependencies = [
+    "PySide6>=6.7",
+    "PyMuPDF>=1.24",
+    "Pillow>=10.4",
+    "pillow-heif>=0.18",
+    "psd-tools>=1.9",
+    "pytoshop>=1.2",
+    "ezdxf>=1.3",
+    "matplotlib>=3.9",
+    "trimesh>=4.4",
+    "pywin32>=306",
+    "markdown>=3.6",
+    "python-docx>=1.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3",
+    "pytest-qt>=4.4",
+]
+
+[project.scripts]
+caki = "caki.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["caki*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
