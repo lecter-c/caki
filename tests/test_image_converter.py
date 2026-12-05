@@ -1,6 +1,6 @@
 from pathlib import Path
 
-import fitz
+import pymupdf
 from PIL import Image
 
 from caki.config import AppConfig
@@ -55,5 +55,5 @@ def test_multi_images_merge_to_single_pdf(tmp_path: Path):
     assert len(res.outputs) == 1
     pdf_path = res.outputs[0]
     assert pdf_path.suffix == ".pdf"
-    with fitz.open(pdf_path) as doc:
+    with pymupdf.open(pdf_path) as doc:
         assert doc.page_count == 3

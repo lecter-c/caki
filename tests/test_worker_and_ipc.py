@@ -28,7 +28,7 @@ class StubConverter(Converter):
 
 def test_ipc_debounces_multi_file_storm_into_single_signal(qtbot, tmp_path: Path):
     pipe_name = f"caki_test_{uuid.uuid4().hex[:8]}"
-    server = SingleInstanceIPC(server_name=pipe_name, debounce_ms=150)
+    server = SingleInstanceIPC(server_name=pipe_name, debounce_ms=250)
     assert server.start_server() is True
 
     received: list[list[Path]] = []

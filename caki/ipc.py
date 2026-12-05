@@ -35,17 +35,22 @@ class SingleInstanceIPC(QObject):
 
     @staticmethod
     def try_send_to_running(paths: list[str], server_name: str = DEFAULT_SERVER_NAME) -> bool:
-        sock = QLocalSocket()
-        sock.connectToServer(server_name)
-        if not sock.waitForConnected(250):
-            return False
+        import time
+
         payload = (json.dumps({"paths": paths}, ensure_ascii=False) + "\n").encode("utf-8")
-        sock.write(payload)
-        sock.flush()
-        sock.waitForBytesWritten(500)
-        sock.waitForReadyRead(300)
-        sock.disconnectFromServer()
-        return True
+        for attempt in range(4):
+            sock = QLocalSocket()
+            sock.connectToServer(server_name)
+            if sock.waitForConnected(250):
+                sock.write(payload)
+                sock.flush()
+                sock.waitForBytesWritten(500)
+                sock.waitForReadyRead(300)
+                sock.disconnectFromServer()
+                return True
+            if attempt < 3:
+                time.sleep(0.02)
+        return False
 
     def start_server(self) -> bool:
         QLocalServer.removeServer(self.server_name)
