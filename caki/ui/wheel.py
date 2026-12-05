@@ -18,7 +18,30 @@ from PySide6.QtWidgets import QApplication, QWidget
 from caki.converters.base import ConversionAction
 from caki.converters.registry import WheelMenuPlan
 
+from caki.ui.theme import INK, MINT
+
 MORE_ACTION_ID = "__more__"
+
+
+def action_icon(action):
+    """Segoe MDL2 glyphs for the output family or operation."""
+    if action.id == MORE_ACTION_ID:
+        return chr(0xe712)
+    if "compress" in action.id:
+        return chr(0xe799)
+    if action.multi_merge:
+        return chr(0xe8c8)
+    ext = (action.target_ext or "").strip(".").lower()
+    for family, code in (
+        ("jpg jpeg png gif bmp tif tiff webp ico svg avif psd heic", 0xeb9f),
+        ("mp3 wav aac ogg flac m4a", 0xe8d6),
+        ("mp4 mkv mov webm avi", 0xe714),
+        ("stl obj glb gltf ply fbx dwg dxf", 0xe809),
+        ("pdf", 0xea90),
+    ):
+        if ext in family.split():
+            return chr(code)
+    return chr(0xe8a5)
 
 
 class RadialWheel(QWidget):
@@ -28,9 +51,9 @@ class RadialWheel(QWidget):
     more_requested = Signal(list, QPointF)  # overflow actions, global pos
     cancelled = Signal()
 
-    OUTER_RADIUS = 152.0
-    INNER_RADIUS = 56.0
-    WIDGET_SIZE = 340
+    OUTER_RADIUS = 204.0
+    INNER_RADIUS = 70.0
+    WIDGET_SIZE = 440
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -164,7 +187,7 @@ class RadialWheel(QWidget):
             (self.OUTER_RADIUS + 4) * 2,
         )
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(10, 12, 18, 120))
+        painter.setBrush(QColor(INK))
         painter.drawEllipse(shadow_rect)
 
         if n > 0:
@@ -196,15 +219,8 @@ class RadialWheel(QWidget):
                 path.closeSubpath()
 
                 is_hover = i == self._hovered_index
-                if is_hover:
-                    fill = QColor(45, 136, 255, 240)
-                    border = QColor(145, 200, 255, 255)
-                elif act.id == MORE_ACTION_ID:
-                    fill = QColor(42, 46, 58, 232)
-                    border = QColor(95, 105, 125, 180)
-                else:
-                    fill = QColor(24, 28, 38, 235)
-                    border = QColor(72, 82, 102, 175)
+                fill = QColor(MINT if is_hover else "#203440")
+                border = QColor(MINT if is_hover else "#38505e")
 
                 painter.setBrush(fill)
                 painter.setPen(QPen(border, 1.4))
@@ -216,15 +232,20 @@ class RadialWheel(QWidget):
                 lx = cx + label_r * math.sin(rad)
                 ly = cy - label_r * math.cos(rad)
 
-                font = QFont("Segoe UI", 9, QFont.Weight.DemiBold if is_hover else QFont.Weight.Medium)
+                icon = QFont("Segoe MDL2 Assets")
+                icon.setPixelSize(21)
+                painter.setFont(icon)
+                painter.setPen(QColor(INK if is_hover else MINT))
+                painter.drawText(QRectF(lx-16, ly-28, 32, 25),
+                                 Qt.AlignmentFlag.AlignCenter, action_icon(act))
+
+                font = QFont("Segoe UI Semibold")
+                font.setPixelSize(14)
                 painter.setFont(font)
-                painter.setPen(QColor(255, 255, 255) if is_hover else QColor(232, 236, 245))
-                text_rect = QRectF(lx - 44, ly - 16, 88, 32)
-                painter.drawText(
-                    text_rect,
-                    Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
-                    act.label,
-                )
+                painter.setPen(QColor(INK if is_hover else "#edf6fa"))
+                painter.drawText(QRectF(lx-46, ly+2, 92, 42),
+                                 Qt.AlignmentFlag.AlignHCenter | Qt.TextFlag.TextWordWrap,
+                                 act.label)
 
         # Center hub (summary + cancel zone)
         hub_rect = QRectF(
@@ -233,22 +254,19 @@ class RadialWheel(QWidget):
             (self.INNER_RADIUS - 3) * 2,
             (self.INNER_RADIUS - 3) * 2,
         )
-        painter.setBrush(QColor(17, 20, 28, 245))
-        painter.setPen(QPen(QColor(90, 102, 126, 200), 1.5))
+        painter.setBrush(QColor(INK))
+        painter.setPen(QPen(QColor("#415866"), 1))
         painter.drawEllipse(hub_rect)
 
-        painter.setPen(QColor(140, 195, 255))
-        painter.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
-        painter.drawText(
-            QRectF(cx - 46, cy - 26, 92, 20),
-            Qt.AlignmentFlag.AlignCenter,
-            "ÇAKI",
-        )
-
-        painter.setPen(QColor(215, 222, 235))
-        painter.setFont(QFont("Segoe UI", 8))
-        painter.drawText(
-            QRectF(cx - 46, cy - 4, 92, 24),
-            Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
-            self._summary or "İptal",
-        )
+        for value, offset, size, color in (
+            ("Çakı", -26, 23, MINT),
+            (self._summary, 1, 14, "#edf6fa"),
+            ("Esc  ·  İptal", 28, 12, "#adc3cf"),
+        ):
+            font = QFont("Segoe UI Semibold")
+            font.setPixelSize(size)
+            painter.setFont(font)
+            painter.setPen(QColor(color))
+            label = painter.fontMetrics().elidedText(value, Qt.TextElideMode.ElideMiddle, 118)
+            painter.drawText(QRectF(cx-60, cy+offset-18, 120, 36),
+                             Qt.AlignmentFlag.AlignCenter, label)

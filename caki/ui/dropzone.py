@@ -9,6 +9,9 @@ from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 
+from caki.ui.theme import STYLE
+
+
 class DropZoneWindow(QWidget):
     files_dropped = Signal(list, QPointF)  # list[Path], cursor global pos
 
@@ -19,34 +22,32 @@ class DropZoneWindow(QWidget):
             Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool
         )
         self.setAcceptDrops(True)
-        self.setFixedSize(230, 130)
-        self.setStyleSheet(
-            """
-            QWidget {
-                background-color: #161a24;
-                color: #dce4f5;
-                font-family: 'Segoe UI';
-            }
-            QLabel {
-                border: 2px dashed #47608a;
-                border-radius: 12px;
-                padding: 14px;
-                background-color: #1c2230;
-            }
-            """
-        )
-
+        self.setFixedSize(286, 166)
+        self.setObjectName("panel")
+        self.setStyleSheet(STYLE)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 10, 10, 10)
-        self.label = QLabel("Dosyaları buraya bırak\n(Çark anında açılır)", self)
+        self.label = QLabel(
+            '<span style="font:28px Segoe MDL2 Assets;color:#77e6bf">&#xE896;</span>'
+            '<p><b>Dosyaları buraya bırak</b><br>Çarktan bir biçim seç.</p>', self)
         self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.label)
+        self._highlight(False)
+
+    def _highlight(self, active):
+        surface = "#224c48" if active else "#192a35"
+        self.label.setStyleSheet(
+            f"background:{surface}; border:2px dashed #77e6bf; border-radius:14px;")
+
+    def dragLeaveEvent(self, event):
+        self._highlight(False)
 
     def dragEnterEvent(self, event) -> None:
         if event.mimeData().hasUrls():
+            self._highlight(True)
             event.acceptProposedAction()
 
     def dropEvent(self, event) -> None:
+        self._highlight(False)
         paths = [
             Path(u.toLocalFile())
             for u in event.mimeData().urls()

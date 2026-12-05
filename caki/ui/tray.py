@@ -16,15 +16,18 @@ from caki.platform.windows import (
 )
 
 
+from caki.ui.theme import STYLE, INK, MINT
+
+
 def create_caki_icon() -> QIcon:
     pix = QPixmap(64, 64)
     pix.fill(Qt.GlobalColor.transparent)
     p = QPainter(pix)
     p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    p.setBrush(QColor(24, 30, 44))
-    p.setPen(QPen(QColor(45, 136, 255), 4))
+    p.setBrush(QColor(MINT))
+    p.setPen(QPen(QColor(INK), 4))
     p.drawEllipse(4, 4, 56, 56)
-    p.setPen(QColor(255, 255, 255))
+    p.setPen(QColor(INK))
     p.setFont(QFont("Segoe UI", 26, QFont.Weight.Bold))
     p.drawText(pix.rect(), Qt.AlignmentFlag.AlignCenter, "Ç")
     p.end()
@@ -40,6 +43,7 @@ class CakiTray(QSystemTrayIcon):
         super().__init__(create_caki_icon(), parent)
         self.setToolTip("Çakı — Hızlı Dosya Dönüştürücü")
         self._menu = QMenu()
+        self._menu.setStyleSheet(STYLE)
         self._history_menu = QMenu("Son Dönüşümler", self._menu)
         self._rebuild_menu([])
         self.setContextMenu(self._menu)
